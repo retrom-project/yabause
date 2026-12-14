@@ -29,10 +29,91 @@ old = 'LDFLAGS += -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=8192\n'
 if source.count(old) != 1:
     raise SystemExit("pinned RetroArch Asyncify build setting changed")
 # The shared JS FS read can suspend while fd_read is on the Wasm stack during
-# on-demand Sega Saturn CHD/ISO/BIN disc reads.
+# on-demand Sega Saturn CHD/ISO/BIN disc reads. Exclude hot non-I/O Saturn CPU,
+# VDP1/VDP2 software rasterizer, SCSP/68k, SCU, SMPC, and memory-bus loops from
+# Asyncify instrumentation (all disc I/O flows exclusively through Cs2Exec /
+# cd_drive_exec / cd-libretro / libchdr / RetroArch VFS).
+asyncify_remove = ",".join([
+    "SH2*",
+    "Sh2*",
+    "Fetch*",
+    "Onchip*",
+    "DataArray*",
+    "AddressArray*",
+    "DMAExec",
+    "DMATransfer",
+    "FRTExec",
+    "MappedMemoryRead*",
+    "MappedMemoryWrite*",
+    "Cs2ReadWord",
+    "Cs2WriteWord",
+    "Cs2ReadLong",
+    "Cs2WriteLong",
+    "Cs2RapidCopy*",
+    "HighWram*",
+    "LowWram*",
+    "BiosRomMemory*",
+    "SoundRam*",
+    "BupRam*",
+    "Cs0*",
+    "Cs1*",
+    "Vdp1*",
+    "Vdp2*",
+    "VIDSoft*",
+    "Vidsoft*",
+    "Titan*",
+    "titan*",
+    "vdp1_*",
+    "vdp2_*",
+    "DrawLine*",
+    "drawQuad",
+    "putpixel*",
+    "getpixel",
+    "iterateOverLine",
+    "gouraud*",
+    "alphablend16",
+    "interpolate",
+    "storeLineCoords",
+    "LoadLineParams*",
+    "Rbg0*",
+    "COLSAT*",
+    "DoColorOffset",
+    "ColorRamGetColor",
+    "CheckBanks",
+    "CheckDil",
+    "CheckEndcode",
+    "DoEndcode",
+    "GeneratePlaneAddrTable",
+    "PixelIsSpecialPriority",
+    "ReadVdp2ColorOffset",
+    "SetupScreenVars",
+    "TestWindow",
+    "TestBothWindow",
+    "TestSpriteWindow",
+    "WindowLogic",
+    "IsClipped",
+    "IsUserClipped",
+    "IsSystemClipped",
+    "IsSpriteWindowEnabled",
+    "Scsp*",
+    "scsp_*",
+    "new_scsp*",
+    "M68K*",
+    "m68k*",
+    "c68k_*",
+    "Scu*",
+    "scu_*",
+    "DoDMA",
+    "DMAMemoryPointer",
+    "dsp_*",
+    "Smpc*",
+    "smpc_*",
+])
 path.write_text(source.replace(
     old,
-    'LDFLAGS += -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=65536 -s ASYNCIFY_IMPORTS=wasi_snapshot_preview1.fd_read\n',
+    'LDFLAGS += -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=65536 '
+    '-s ASYNCIFY_IMPORTS=wasi_snapshot_preview1.fd_read '
+    f'-s ASYNCIFY_REMOVE="{asyncify_remove}"\n',
     1,
 ))
 PY
@@ -42,7 +123,7 @@ export SOURCE_DATE_EPOCH=1722900000
 export EMSCRIPTEN="$(dirname "$(command -v emcc)")"
 cd /work/core/yabause/src/libretro
 emmake make -f Makefile clean "$@"
-emmake make -j"$jobs" -f Makefile platform=emscripten EMULATORJS_THREADS=0 "$@"
+emmake make -j"$jobs" -f Makefile platform=emscripten EMULATORJS_THREADS=0 FASTMATH=1 "$@"
 
 archive=$(find . -maxdepth 1 -type f -name "${core_name}_libretro_emscripten.bc" -print)
 test -n "$archive" && test -f "$archive"
