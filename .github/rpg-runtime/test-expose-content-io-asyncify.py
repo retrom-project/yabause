@@ -370,11 +370,28 @@ def verify_built_wasm(path: Path, fd_read_key: str) -> None:
     print(f"Built WASM fd_read import check ({path.name}): PASS ({matched[0][0]}.{matched[0][1]}, fd_pread=False)")
 
 
+def verify_top_level_audio_flush() -> None:
+    libretro_c = (ROOT.parents[1] / "yabause/src/libretro/libretro.c").read_text(encoding="utf-8")
+    m_update = re.search(
+        r"static void SNDLIBRETROUpdateAudio\([^)]*\)\s*\{(.*?)\n\}",
+        libretro_c,
+        re.S,
+    )
+    if not m_update or "audio_batch_cb(" in re.sub(r"/\*.*?\*/", "", m_update.group(1), flags=re.S):
+        raise SystemExit("SNDLIBRETROUpdateAudio must buffer audio instead of calling audio_batch_cb directly")
+    m_run = re.search(r"void retro_run\(void\)\s*\{(.*?)\n\}", libretro_c, re.S)
+    if not m_run or "SNDLIBRETROFlushAudio();" not in m_run.group(1) or "video_cb(dispbuffer," not in m_run.group(1):
+        raise SystemExit("retro_run must flush buffered audio and video at top level")
+    print("yabause top-level retro_run audio/video flush check: PASS")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--built-js", type=Path)
     parser.add_argument("--built-wasm", type=Path)
     args = parser.parse_args()
+
+    verify_top_level_audio_flush()
 
     with tempfile.TemporaryDirectory() as raw_tmp:
         tmp = Path(raw_tmp)

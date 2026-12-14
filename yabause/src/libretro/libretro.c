@@ -365,11 +365,24 @@ static u32 audio_size;
 static u32 soundlen;
 static u32 soundbufsize;
 static s16 *sound_buf;
+static s16 *pending_sound_buf;
+static u32 pending_sound_cap;
+static u32 pending_sound_frames;
+
+static void SNDLIBRETROFlushAudio(void)
+{
+   if (pending_sound_frames > 0 && pending_sound_buf && audio_batch_cb)
+   {
+      audio_batch_cb(pending_sound_buf, pending_sound_frames);
+   }
+   pending_sound_frames = 0;
+}
 
 static int SNDLIBRETROInit(void) {
     int vertfreq = (yabsys.IsPal == 1 ? 50 : 60);
     soundlen = (SAMPLERATE * 100 + (vertfreq >> 1)) / vertfreq;
     soundbufsize = (soundlen<<2 * sizeof(s16));
+    pending_sound_frames = 0;
     if ((sound_buf = (s16 *)malloc(soundbufsize)) == NULL)
         return -1;
     memset(sound_buf, 0, soundbufsize);
@@ -377,16 +390,28 @@ static int SNDLIBRETROInit(void) {
 }
 
 static void SNDLIBRETRODeInit(void) {
-   if (sound_buf)
+   if (sound_buf) {
       free(sound_buf);
+      sound_buf = NULL;
+   }
+   if (pending_sound_buf) {
+      free(pending_sound_buf);
+      pending_sound_buf = NULL;
+   }
+   pending_sound_cap = 0;
+   pending_sound_frames = 0;
 }
 
-static int SNDLIBRETROReset(void) { return 0; }
+static int SNDLIBRETROReset(void) {
+   pending_sound_frames = 0;
+   return 0;
+}
 
 static int SNDLIBRETROChangeVideoFormat(int vertfreq)
 {
     soundlen = (SAMPLERATE * 100 + (vertfreq >> 1)) / vertfreq;
     soundbufsize = (soundlen<<2 * sizeof(s16));
+    pending_sound_frames = 0;
     if (sound_buf)
         free(sound_buf);
     if ((sound_buf = (s16 *)malloc(soundbufsize)) == NULL)
@@ -425,10 +450,36 @@ static void sdlConvert32uto16s(int32_t *srcL, int32_t *srcR, int16_t *dst, size_
 
 static void SNDLIBRETROUpdateAudio(u32 *leftchanbuffer, u32 *rightchanbuffer, u32 num_samples)
 {
-   sdlConvert32uto16s((int32_t*)leftchanbuffer, (int32_t*)rightchanbuffer, sound_buf, num_samples);
-   audio_batch_cb(sound_buf, num_samples);
+   /* Buffer stereo PCM inside SCSP execution and flush via audio_batch_cb() at
+    * the top level of retro_run(), outside ASYNCIFY_REMOVE-excluded frames so
+    * synchronous OpenAL al_write() -> _emscripten_sleep() never unwinds through
+    * excluded SCSP/SH-2 stack frames. */
+   if (num_samples > 0)
+   {
+      const u32 max_buffered_frames = 16384;
+      if (pending_sound_frames + num_samples > max_buffered_frames)
+         pending_sound_frames = 0;
+      if (pending_sound_frames + num_samples > pending_sound_cap)
+      {
+         u32 new_cap = pending_sound_frames + num_samples;
+         if (new_cap < 2048)
+            new_cap = 2048;
+         s16 *grown = (s16 *)realloc(pending_sound_buf, (size_t)new_cap * 2 * sizeof(s16));
+         if (grown)
+         {
+            pending_sound_buf = grown;
+            pending_sound_cap = new_cap;
+         }
+      }
+      if (pending_sound_buf && pending_sound_frames + num_samples <= pending_sound_cap)
+      {
+         sdlConvert32uto16s((int32_t*)leftchanbuffer, (int32_t*)rightchanbuffer,
+               pending_sound_buf + (size_t)pending_sound_frames * 2, num_samples);
+         pending_sound_frames += num_samples;
+      }
+   }
 
-   audio_size -= num_samples;
+   audio_size = (audio_size > num_samples) ? (audio_size - num_samples) : 0;
 }
 
 static u32 SNDLIBRETROGetAudioSpace(void) { return audio_size; }
@@ -533,7 +584,6 @@ void YuiSwapBuffers(void)
    game_height = current_height;
 
    audio_size = soundlen;
-   video_cb(dispbuffer, game_width, game_height, game_width * 2);
    one_frame_rendered = true;
 }
 
@@ -1229,8 +1279,13 @@ void retro_run(void)
    if(PERCore)
       PERCore->HandleEvents();
 
-   // If no frame rendered, dupe
-   if(!one_frame_rendered)
+   // Flush buffered audio & video at the top level of retro_run(), outside all
+   // ASYNCIFY_REMOVE-excluded emulation frames.
+   SNDLIBRETROFlushAudio();
+
+   if (one_frame_rendered)
+      video_cb(dispbuffer, game_width, game_height, game_width * 2);
+   else
       video_cb(NULL, game_width, game_height, 0);
 }
 
