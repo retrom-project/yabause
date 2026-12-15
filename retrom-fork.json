@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "forkRepository": "https://github.com/retrom-project/yabause",
+  "defaultBranch": "retrom/g7b612a6b63dc",
+  "upstreamMirrorBranch": "master",
+  "upstreams": [
+    {
+      "role": "emulatorjs-core",
+      "repository": "https://github.com/EmulatorJS/yabause",
+      "refType": "COMMIT",
+      "ref": "7b612a6b63dc61f8a8d197e548c95846abace03c",
+      "commit": "7b612a6b63dc61f8a8d197e548c95846abace03c"
+    },
+    {
+      "role": "emulatorjs-retroarch-linker",
+      "repository": "https://github.com/EmulatorJS/RetroArch",
+      "refType": "COMMIT",
+      "ref": "6dd4353937ef48b6ec0bfbdbb15d1c5992d86927",
+      "commit": "6dd4353937ef48b6ec0bfbdbb15d1c5992d86927"
+    }
+  ],
+  "adapterAbi": "emulatorjs-state-v1",
+  "releaseTagPattern": "^retrom-core-g7b612a6b63dc-r[1-9][0-9]*(-rc\\.[1-9][0-9]*)?$",
+  "releaseAssets": [
+    "yabause-wasm.data",
+    "COPYING",
+    "source.tar.gz",
+    "rpg-runtime-release.json"
+  ]
+}
