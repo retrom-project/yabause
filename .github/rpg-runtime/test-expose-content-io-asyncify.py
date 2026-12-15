@@ -385,6 +385,27 @@ def verify_top_level_audio_flush() -> None:
     print("yabause top-level retro_run audio/video flush check: PASS")
 
 
+def verify_chd_track_bounds() -> None:
+    cd_c = (ROOT.parents[1] / "yabause/src/cd-libretro.c").read_text(encoding="utf-8")
+    m_load = re.search(r"static int LoadCHD\([^)]*\)\s*\{(.*?)\n\}", cd_c, re.S)
+    if not m_load:
+        raise SystemExit("LoadCHD not found in yabause/src/cd-libretro.c")
+    load_body = m_load.group(1)
+    for snippet in (
+        "num_tracks < CD_MAX_TRACKS",
+        "disc.session[0].track_num + 1",
+        "(num_tracks + 1) * sizeof(track_info_struct)",
+    ):
+        if snippet not in load_body:
+            raise SystemExit(f"LoadCHD missing CHD track sentinel guard: {snippet!r}")
+    m_read = re.search(r"static int ISOCDReadSectorFADFromCHD\([^)]*\)\s*\{(.*?)\n\}", cd_c, re.S)
+    if not m_read:
+        raise SystemExit("ISOCDReadSectorFADFromCHD not found in yabause/src/cd-libretro.c")
+    if "track[j+1]" in m_read.group(1) or "track[j + 1]" in m_read.group(1):
+        raise SystemExit("ISOCDReadSectorFADFromCHD must not read track[j+1] past track_num")
+    print("yabause CHD track sentinel & bounds check: PASS")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--built-js", type=Path)
@@ -392,6 +413,7 @@ def main() -> None:
     args = parser.parse_args()
 
     verify_top_level_audio_flush()
+    verify_chd_track_bounds()
 
     with tempfile.TemporaryDirectory() as raw_tmp:
         tmp = Path(raw_tmp)
